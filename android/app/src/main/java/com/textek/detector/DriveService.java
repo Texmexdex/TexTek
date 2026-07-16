@@ -246,18 +246,22 @@ public final class DriveService extends Service {
 
     private void ensureUsb() {
         if (!running || usbPort != null || usbConnecting || permissionPending) return;
+        java.util.Collection<UsbDevice> devices = usbManager.getDeviceList().values();
         UsbDevice target = null;
-        for (UsbDevice device : usbManager.getDeviceList().values()) {
-            if (isTarget(device)) { target = device; break; }
+        for (UsbDevice device : devices) {
+            if (!isTarget(device)) continue;
+            if (target == null || device.getProductId() == UsbCdcPort.PRODUCT_ID) target = device;
+            if (device.getProductId() == UsbCdcPort.PRODUCT_ID) break;
         }
         if (target == null) {
-            setUsbState("Waiting for 303A:1001");
+            setUsbState(describeUsbDevices(devices));
             mainHandler.postDelayed(this::ensureUsb, 2000L);
             return;
         }
+        final String identifier = UsbCdcPort.identifier(target);
         if (!usbManager.hasPermission(target)) {
             permissionPending = true;
-            setUsbState("USB permission required");
+            setUsbState("Allow USB access · " + identifier);
             int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 31) pendingFlags |= PendingIntent.FLAG_MUTABLE;
             PendingIntent permissionIntent = PendingIntent.getBroadcast(this, 0,
@@ -266,6 +270,19 @@ public final class DriveService extends Service {
             return;
         }
         connectDevice(target);
+    }
+
+    private String describeUsbDevices(java.util.Collection<UsbDevice> devices) {
+        if (devices.isEmpty()) return "No USB device · enable OTG/host";
+        StringBuilder observed = new StringBuilder("Found ");
+        int shown = 0;
+        for (UsbDevice device : devices) {
+            if (shown++ > 0) observed.append(", ");
+            observed.append(UsbCdcPort.identifier(device));
+            if (shown == 2) break;
+        }
+        if (devices.size() > shown) observed.append(" +").append(devices.size() - shown);
+        return observed.append(" · not compatible").toString();
     }
 
     private void connectDevice(UsbDevice device) {
@@ -282,7 +299,7 @@ public final class DriveService extends Service {
                 }
                 usbPort = port;
                 usbConnecting = false;
-                setUsbState("Connected · 115200 8N1");
+                setUsbState("Connected · " + UsbCdcPort.identifier(device));
                 port.writeLine("STATUS");
                 port.readLoop(new UsbCdcPort.LineListener() {
                     @Override public void onLine(String line) {
@@ -367,8 +384,7 @@ public final class DriveService extends Service {
     }
 
     private boolean isTarget(UsbDevice device) {
-        return device != null && device.getVendorId() == UsbCdcPort.VENDOR_ID
-                && device.getProductId() == UsbCdcPort.PRODUCT_ID;
+        return UsbCdcPort.isCompatible(device);
     }
 
     private void setUsbState(String value) {
