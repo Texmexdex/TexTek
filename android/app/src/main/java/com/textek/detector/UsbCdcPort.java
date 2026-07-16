@@ -22,6 +22,32 @@ final class UsbCdcPort {
     private static final int CDC_CONTROL = 2;
     private static final int CDC_DATA = 10;
 
+    static boolean isCompatible(UsbDevice device) {
+        if (device == null || device.getVendorId() != VENDOR_ID) return false;
+        boolean hasControl = false;
+        boolean hasData = false;
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            UsbInterface candidate = device.getInterface(i);
+            if (candidate.getInterfaceClass() == CDC_CONTROL) hasControl = true;
+            if (candidate.getInterfaceClass() != CDC_DATA) continue;
+            boolean bulkIn = false;
+            boolean bulkOut = false;
+            for (int e = 0; e < candidate.getEndpointCount(); e++) {
+                UsbEndpoint endpoint = candidate.getEndpoint(e);
+                if (endpoint.getType() != UsbConstants.USB_ENDPOINT_XFER_BULK) continue;
+                if (endpoint.getDirection() == UsbConstants.USB_DIR_IN) bulkIn = true;
+                if (endpoint.getDirection() == UsbConstants.USB_DIR_OUT) bulkOut = true;
+            }
+            if (bulkIn && bulkOut) hasData = true;
+        }
+        return hasControl && hasData;
+    }
+
+    static String identifier(UsbDevice device) {
+        return device == null ? "none" : String.format(java.util.Locale.US,
+                "%04X:%04X", device.getVendorId(), device.getProductId());
+    }
+
     private final UsbDeviceConnection connection;
     private final UsbInterface controlInterface;
     private final UsbInterface dataInterface;
@@ -50,6 +76,7 @@ final class UsbCdcPort {
             if (candidate.getInterfaceClass() == CDC_CONTROL && control == null) {
                 control = candidate;
             }
+            if (candidate.getInterfaceClass() != CDC_DATA) continue;
             UsbEndpoint candidateIn = null;
             UsbEndpoint candidateOut = null;
             for (int e = 0; e < candidate.getEndpointCount(); e++) {
@@ -58,18 +85,16 @@ final class UsbCdcPort {
                 if (endpoint.getDirection() == UsbConstants.USB_DIR_IN) candidateIn = endpoint;
                 if (endpoint.getDirection() == UsbConstants.USB_DIR_OUT) candidateOut = endpoint;
             }
-            if (candidateIn != null && candidateOut != null
-                    && (candidate.getInterfaceClass() == CDC_DATA || data == null)) {
+            if (candidateIn != null && candidateOut != null && data == null) {
                 data = candidate;
                 bulkIn = candidateIn;
                 bulkOut = candidateOut;
-                if (candidate.getInterfaceClass() == CDC_DATA) continue;
             }
         }
-        if (data == null || bulkIn == null || bulkOut == null) {
-            throw new IOException("CDC bulk endpoints were not found");
+        if (control == null || data == null || bulkIn == null || bulkOut == null) {
+            throw new IOException("Compatible CDC ACM interfaces were not found on "
+                    + identifier(device));
         }
-        if (control == null) control = data;
 
         UsbDeviceConnection connection = manager.openDevice(device);
         if (connection == null) throw new IOException("Android could not open the USB device");

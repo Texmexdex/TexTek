@@ -38,3 +38,14 @@ The ESP32-S3 is expected at VID `0x303A`, PID `0x1001`, using USB CDC at 115200 
 A basic USB-C-to-C cable may make the phone the USB host, but it normally cannot charge the phone simultaneously. For long drives use a powered USB-C hub or adapter with USB Power Delivery pass-through that supports both host data and charging.
 
 Exports are GeoJSON FeatureCollections containing a route `LineString` and GPS-tagged candidate `Point` features with location age, accuracy, speed, and bearing when available.
+
+## USB troubleshooting
+
+The USB card now reports what Android actually enumerates:
+
+- `No USB device · enable OTG/host`: Android sees nothing. Enable the phone's OTG setting if present, reconnect after opening the app, verify the XIAO powers up, and try a known data-capable cable or powered USB host/PD hub.
+- `Found XXXX:YYYY · not compatible`: Android sees a device, but it is not an Espressif CDC ACM interface accepted by the app. Report the displayed ID.
+- `Allow USB access · XXXX:YYYY`: approve Android's USB permission dialog.
+- `Connected · XXXX:YYYY`: USB CDC is open; the app has sent `STATUS` to the detector.
+
+Some Android vendors automatically turn OTG off after several minutes. A direct USB-C cable also makes the phone supply power to the XIAO; a powered USB-C data hub is preferable for long drives.
