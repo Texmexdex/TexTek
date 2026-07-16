@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">TexTek Detector</string>
+    <string name="drive_service_description">Maintains the detector USB and location connection during a drive.</string>
+</resources>

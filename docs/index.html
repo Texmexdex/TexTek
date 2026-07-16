@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Flock-You Mobile — Live Detection Dashboard</title>
+  <meta name="description" content="Real-time Flock Safety surveillance camera detection dashboard. Receive instant alerts from your ESP32 detector on your phone.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-primary: #0a0a0f;
+      --bg-secondary: #12121a;
+      --bg-card: rgba(22, 22, 34, 0.85);
+      --bg-glass: rgba(255, 255, 255, 0.04);
+      --border-glass: rgba(255, 255, 255, 0.08);
+      --border-glow: rgba(139, 92, 246, 0.3);
+      --text-primary: #f0f0f5;
+      --text-secondary: #8888a0;
+      --text-dim: #555568;
+      --accent-purple: #8b5cf6;
+      --accent-violet: #a78bfa;
+      --accent-red: #ef4444;
+      --accent-orange: #f97316;
+      --accent-yellow: #eab308;
+      --accent-green: #22c55e;
+      --accent-cyan: #06b6d4;
+      --glow-purple: 0 0 30px rgba(139, 92, 246, 0.15);
+      --glow-red: 0 0 20px rgba(239, 68, 68, 0.2);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-xl: 20px;
+    }
+
+    html { font-size: 16px; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Animated gradient background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(ellipse at 20% 0%, rgba(139, 92, 246, 0.08) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 100%, rgba(6, 182, 212, 0.06) 0%, transparent 50%),
+        radial-gradient(ellipse at 50% 50%, rgba(239, 68, 68, 0.03) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Layout */
+    .app-container {
+      position: relative;
+      z-index: 1;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 16px 16px 100px;
+    }
+
+    /* Header */
+    .header {
+      text-align: center;
+      padding: 20px 0 16px;
+    }
+
+    .header-icon {
+      font-size: 2rem;
+      margin-bottom: 8px;
+      filter: drop-shadow(0 0 12px rgba(139, 92, 246, 0.5));
+    }
+
+    .header h1 {
+      font-size: 1.4rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, var(--accent-purple), var(--accent-cyan));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .header p {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    /* Status bar */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-lg);
+      backdrop-filter: blur(20px);
+      margin-bottom: 12px;
+      box-shadow: var(--glow-purple);
+    }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent-red);
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.5);
+      transition: all 0.3s ease;
+    }
+
+    .status-dot.connected {
+      background: var(--accent-green);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.5);
+      animation: pulse-green 2s ease-in-out infinite;
+    }
+
+    .status-dot.reconnecting {
+      background: var(--accent-yellow);
+      box-shadow: 0 0 8px rgba(234, 179, 8, 0.5);
+      animation: pulse-yellow 1s ease-in-out infinite;
+    }
+
+    @keyframes pulse-green {
+      0%, 100% { box-shadow: 0 0 8px rgba(34, 197, 94, 0.5); }
+      50% { box-shadow: 0 0 16px rgba(34, 197, 94, 0.8); }
+    }
+
+    @keyframes pulse-yellow {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    .status-uptime {
+      font-size: 0.7rem;
+      color: var(--text-dim);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Stats row */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-md);
+      padding: 12px 10px;
+      text-align: center;
+      backdrop-filter: blur(20px);
+      transition: border-color 0.3s ease;
+    }
+
+    .stat-card:hover {
+      border-color: var(--border-glow);
+    }
+
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 800;
+      font-family: 'JetBrains Mono', monospace;
+      background: linear-gradient(135deg, var(--accent-violet), var(--accent-cyan));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .stat-label {
+      font-size: 0.65rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-top: 2px;
+    }
+
+    /* Settings panel toggle */
+    .settings-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-md);
+      margin-bottom: 12px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .settings-toggle:hover {
+      border-color: var(--border-glow);
+      background: rgba(139, 92, 246, 0.05);
+    }
+
+    .settings-toggle .chevron {
+      transition: transform 0.3s ease;
+      font-size: 0.7rem;
+    }
+
+    .settings-toggle.open .chevron {
+      transform: rotate(180deg);
+    }
+
+    /* Settings panel */
+    .settings-panel {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.4s ease, margin 0.3s ease;
+      margin-bottom: 0;
+    }
+
+    .settings-panel.open {
+      max-height: 400px;
+      margin-bottom: 12px;
+    }
+
+    .settings-inner {
+      padding: 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-md);
+      backdrop-filter: blur(20px);
+    }
+
+    .setting-group {
+      margin-bottom: 14px;
+    }
+
+    .setting-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .setting-label {
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 6px;
+    }
+
+    .setting-input {
+      width: 100%;
+      padding: 8px 12px;
+      background: var(--bg-primary);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      outline: none;
+      transition: border-color 0.2s ease;
+    }
+
+    .setting-input:focus {
+      border-color: var(--accent-purple);
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+    }
+
+    .setting-row label {
+      font-size: 0.8rem;
+      color: var(--text-primary);
+    }
+
+    /* Toggle switch */
+    .toggle {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      background: var(--bg-primary);
+      border: 1px solid var(--border-glass);
+      border-radius: 11px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .toggle.active {
+      background: var(--accent-purple);
+      border-color: var(--accent-purple);
+    }
+
+    .toggle::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      background: var(--text-primary);
+      border-radius: 50%;
+      transition: transform 0.3s ease;
+    }
+
+    .toggle.active::after {
+      transform: translateX(18px);
+    }
+
+    .btn-connect {
+      width: 100%;
+      padding: 10px;
+      margin-top: 10px;
+      background: linear-gradient(135deg, var(--accent-purple), #6d28d9);
+      border: none;
+      border-radius: var(--radius-sm);
+      color: white;
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn-connect:hover {
+      filter: brightness(1.1);
+      transform: translateY(-1px);
+    }
+
+    .btn-connect:active {
+      transform: translateY(0);
+    }
+
+    /* Section heading */
+    .section-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .section-heading h2 {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .section-heading .badge {
+      font-size: 0.65rem;
+      font-family: 'JetBrains Mono', monospace;
+      padding: 2px 8px;
+      background: rgba(139, 92, 246, 0.15);
+      color: var(--accent-violet);
+      border-radius: 20px;
+      font-weight: 600;
+    }
+
+    /* Alert feed */
+    .alert-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .alert-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      backdrop-filter: blur(20px);
+      animation: slideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: border-color 0.3s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .alert-card::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: linear-gradient(180deg, var(--accent-red), var(--accent-orange));
+      border-radius: 3px 0 0 3px;
+    }
+
+    .alert-card.new {
+      border-color: rgba(239, 68, 68, 0.3);
+      box-shadow: var(--glow-red);
+    }
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateY(-20px) scale(0.95);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .alert-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .alert-type {
+      font-size: 0.65rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent-red);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .alert-type .dot {
+      width: 6px;
+      height: 6px;
+      background: var(--accent-red);
+      border-radius: 50%;
+      animation: blink 1s ease-in-out 3;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    .alert-time {
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .alert-mac {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .alert-mac .oui {
+      color: var(--accent-violet);
+    }
+
+    .alert-mac .rest {
+      color: var(--text-secondary);
+    }
+
+    .alert-details {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .alert-detail {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+    }
+
+    .alert-detail .icon {
+      font-size: 0.75rem;
+    }
+
+    .rssi-bar {
+      display: inline-flex;
+      gap: 2px;
+      align-items: flex-end;
+      height: 14px;
+    }
+
+    .rssi-bar span {
+      width: 3px;
+      background: var(--text-dim);
+      border-radius: 1px;
+      transition: background 0.3s;
+    }
+
+    .rssi-bar span.active { background: var(--accent-green); }
+    .rssi-bar span:nth-child(1) { height: 4px; }
+    .rssi-bar span:nth-child(2) { height: 7px; }
+    .rssi-bar span:nth-child(3) { height: 10px; }
+    .rssi-bar span:nth-child(4) { height: 14px; }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-dim);
+    }
+
+    .empty-state .icon {
+      font-size: 3rem;
+      margin-bottom: 16px;
+      opacity: 0.5;
+    }
+
+    .empty-state h3 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .empty-state p {
+      font-size: 0.8rem;
+      line-height: 1.5;
+    }
+
+    /* Scanning animation */
+    .scanning-indicator {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px;
+      font-size: 0.75rem;
+      color: var(--text-dim);
+    }
+
+    .scanning-indicator .wave {
+      display: flex;
+      gap: 2px;
+      align-items: center;
+    }
+
+    .scanning-indicator .wave span {
+      width: 2px;
+      background: var(--accent-purple);
+      border-radius: 1px;
+      animation: wave 1.2s ease-in-out infinite;
+    }
+
+    .scanning-indicator .wave span:nth-child(1) { height: 8px; animation-delay: 0s; }
+    .scanning-indicator .wave span:nth-child(2) { height: 14px; animation-delay: 0.15s; }
+    .scanning-indicator .wave span:nth-child(3) { height: 8px; animation-delay: 0.3s; }
+    .scanning-indicator .wave span:nth-child(4) { height: 14px; animation-delay: 0.45s; }
+    .scanning-indicator .wave span:nth-child(5) { height: 8px; animation-delay: 0.6s; }
+
+    @keyframes wave {
+      0%, 100% { transform: scaleY(0.5); opacity: 0.4; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+
+    /* Notification toast */
+    .toast {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-100px);
+      background: var(--bg-card);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      border-radius: var(--radius-md);
+      padding: 12px 20px;
+      backdrop-filter: blur(20px);
+      z-index: 1000;
+      transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+      font-size: 0.85rem;
+      font-weight: 600;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), var(--glow-red);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100vw - 40px);
+    }
+
+    .toast.show {
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-glass); border-radius: 2px; }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-icon">📡</div>
+      <h1>Flock-You Mobile</h1>
+      <p>Passive surveillance camera detector</p>
+    </header>
+
+    <!-- Connection status -->
+    <div class="status-bar" id="statusBar">
+      <div class="status-indicator">
+        <div class="status-dot" id="statusDot"></div>
+        <span id="statusText">Disconnected</span>
+      </div>
+      <div class="status-uptime" id="deviceUptime">--</div>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-value" id="statDetections">0</div>
+        <div class="stat-label">Detections</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statUnique">0</div>
+        <div class="stat-label">Unique MACs</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statChannel">--</div>
+        <div class="stat-label">Channel</div>
+      </div>
+    </div>
+
+    <!-- Settings toggle -->
+    <div class="settings-toggle" id="settingsToggle" onclick="toggleSettings()">
+      <span>⚙️ Settings</span>
+      <span class="chevron">▼</span>
+    </div>
+
+    <!-- Settings panel -->
+    <div class="settings-panel" id="settingsPanel">
+      <div class="settings-inner">
+        <div class="setting-group">
+          <div class="setting-label">MQTT Topic (must match your ESP32 config.h)</div>
+          <input type="text" class="setting-input" id="inputTopic"
+                 value="flockyou/xiao-flock-01/alerts"
+                 placeholder="flockyou/<device-id>/alerts">
+        </div>
+        <div class="setting-group">
+          <div class="setting-label">Alerts</div>
+          <div class="setting-row">
+            <label>🔔 Push notifications</label>
+            <div class="toggle active" id="toggleNotifications" onclick="toggleSetting(this, 'notifications')"></div>
+          </div>
+          <div class="setting-row">
+            <label>🔊 Sound alerts</label>
+            <div class="toggle active" id="toggleSound" onclick="toggleSetting(this, 'sound')"></div>
+          </div>
+          <div class="setting-row">
+            <label>📳 Vibration</label>
+            <div class="toggle active" id="toggleVibration" onclick="toggleSetting(this, 'vibration')"></div>
+          </div>
+        </div>
+        <button class="btn-connect" id="btnConnect" onclick="connectMqtt()">
+          Connect to Broker
+        </button>
+      </div>
+    </div>
+
+    <!-- Alert feed -->
+    <div class="section-heading">
+      <h2>Live Detections</h2>
+      <span class="badge" id="feedBadge">LIVE</span>
+    </div>
+
+    <div id="alertFeed" class="alert-feed">
+      <div class="empty-state" id="emptyState">
+        <div class="icon">🔍</div>
+        <h3>No detections yet</h3>
+        <p>Connect to your MQTT broker and wait for<br>your ESP32 to detect a Flock camera.</p>
+      </div>
+    </div>
+
+    <div class="scanning-indicator" id="scanningIndicator" style="display:none;">
+      <div class="wave">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      Listening for detections...
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div class="toast" id="toast">
+    <span>🚨</span>
+    <span id="toastText">Flock camera detected!</span>
+  </div>
+
+  <!-- MQTT.js via CDN -->
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <script>
+    // ==========================================
+    // STATE
+    // ==========================================
+    let client = null;
+    let detections = [];
+    let uniqueMacs = new Set();
+    let totalDetectionCount = 0;
+    let deviceUptime = null;
+    let lastHeartbeat = null;
+    let audioCtx = null;
+
+    const settings = {
+      notifications: true,
+      sound: true,
+      vibration: true,
+    };
+
+    const STORAGE_KEY = 'flockyou_detections';
+    const SETTINGS_KEY = 'flockyou_settings';
+    const TOPIC_KEY = 'flockyou_topic';
+    const MAX_HISTORY = 100;
+
+    // ==========================================
+    // INIT
+    // ==========================================
+    document.addEventListener('DOMContentLoaded', () => {
+      loadSettings();
+      loadHistory();
+      renderDetections();
+
+      // Auto-connect if we have a saved topic
+      const savedTopic = localStorage.getItem(TOPIC_KEY);
+      if (savedTopic) {
+        document.getElementById('inputTopic').value = savedTopic;
+      }
+
+      // Auto-connect on load
+      setTimeout(() => connectMqtt(), 500);
+
+      // Update relative timestamps every 10s
+      setInterval(updateTimestamps, 10000);
+
+      // Request notification permission
+      if ('Notification' in window && Notification.permission === 'default') {
+        // Will request when first detection arrives
+      }
+    });
+
+    // ==========================================
+    // SETTINGS
+    // ==========================================
+    function loadSettings() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+        if (saved) Object.assign(settings, saved);
+      } catch (e) {}
+
+      // Apply toggle states
+      for (const key of Object.keys(settings)) {
+        const el = document.getElementById('toggle' + key.charAt(0).toUpperCase() + key.slice(1));
+        if (el) el.classList.toggle('active', settings[key]);
+      }
+    }
+
+    function saveSettings() {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    }
+
+    function toggleSetting(el, key) {
+      settings[key] = !settings[key];
+      el.classList.toggle('active', settings[key]);
+      saveSettings();
+    }
+
+    function toggleSettings() {
+      const panel = document.getElementById('settingsPanel');
+      const toggle = document.getElementById('settingsToggle');
+      panel.classList.toggle('open');
+      toggle.classList.toggle('open');
+    }
+
+    // ==========================================
+    // HISTORY PERSISTENCE
+    // ==========================================
+    function loadHistory() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (saved && Array.isArray(saved)) {
+          detections = saved;
+          for (const d of detections) {
+            uniqueMacs.add(d.mac);
+          }
+          totalDetectionCount = detections.length;
+        }
+      } catch (e) {}
+    }
+
+    function saveHistory() {
+      try {
+        const toSave = detections.slice(0, MAX_HISTORY);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+      } catch (e) {}
+    }
+
+    // ==========================================
+    // MQTT CONNECTION
+    // ==========================================
+    function connectMqtt() {
+      const topicInput = document.getElementById('inputTopic').value.trim();
+      if (!topicInput) return;
+
+      // Save topic
+      localStorage.setItem(TOPIC_KEY, topicInput);
+
+      // Derive status topic from alerts topic
+      const statusTopic = topicInput.replace('/alerts', '/status');
+
+      // Disconnect existing
+      if (client) {
+        try { client.end(true); } catch (e) {}
+      }
+
+      setStatus('reconnecting', 'Connecting...');
+
+      const btn = document.getElementById('btnConnect');
+      btn.textContent = 'Connecting...';
+      btn.disabled = true;
+
+      try {
+        client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+          clientId: 'flockyou-web-' + Math.random().toString(36).substring(2, 10),
+          clean: true,
+          connectTimeout: 10000,
+          reconnectPeriod: 5000,
+          keepalive: 60,
+        });
+
+        client.on('connect', () => {
+          console.log('[mqtt] connected');
+          setStatus('connected', 'Connected');
+          btn.textContent = 'Reconnect';
+          btn.disabled = false;
+
+          // Subscribe to both alerts and status
+          client.subscribe(topicInput, { qos: 0 });
+          client.subscribe(statusTopic, { qos: 0 });
+
+          document.getElementById('scanningIndicator').style.display = 'flex';
+        });
+
+        client.on('message', (topic, message) => {
+          try {
+            const data = JSON.parse(message.toString());
+            handleMessage(data);
+          } catch (e) {
+            console.warn('[mqtt] bad JSON:', message.toString());
+          }
+        });
+
+        client.on('error', (err) => {
+          console.error('[mqtt] error:', err);
+          setStatus('disconnected', 'Error');
+          btn.textContent = 'Retry Connection';
+          btn.disabled = false;
+        });
+
+        client.on('close', () => {
+          setStatus('disconnected', 'Disconnected');
+          btn.textContent = 'Reconnect';
+          btn.disabled = false;
+        });
+
+        client.on('reconnect', () => {
+          setStatus('reconnecting', 'Reconnecting...');
+        });
+
+      } catch (e) {
+        console.error('[mqtt] connection error:', e);
+        setStatus('disconnected', 'Connection failed');
+        btn.textContent = 'Retry Connection';
+        btn.disabled = false;
+      }
+    }
+
+    // ==========================================
+    // MESSAGE HANDLING
+    // ==========================================
+    function handleMessage(data) {
+      if (data.event === 'detection') {
+        handleDetection(data);
+      } else if (data.event === 'heartbeat') {
+        handleHeartbeat(data);
+      } else if (data.event === 'online') {
+        handleOnline(data);
+      }
+    }
+
+    function handleDetection(data) {
+      const detection = {
+        mac: data.mac || data.mac_address || 'unknown',
+        oui: data.oui || (data.mac ? data.mac.substring(0, 8) : '??:??:??'),
+        rssi: data.rssi || 0,
+        channel: data.channel || 0,
+        frequency: data.frequency || 0,
+        method: data.method || data.detection_method || 'unknown',
+        device: data.device || 'unknown',
+        timestamp: Date.now(),
+      };
+
+      // Add to list (prepend)
+      detections.unshift(detection);
+      if (detections.length > MAX_HISTORY) detections.pop();
+      uniqueMacs.add(detection.mac);
+      totalDetectionCount++;
+
+      // Save
+      saveHistory();
+
+      // Update UI
+      updateStats();
+      addDetectionCard(detection, true);
+
+      // Remove empty state
+      document.getElementById('emptyState').style.display = 'none';
+
+      // Alerts
+      fireAlerts(detection);
+    }
+
+    function handleHeartbeat(data) {
+      lastHeartbeat = Date.now();
+      deviceUptime = data.uptime;
+
+      if (data.detections !== undefined) {
+        // Don't overwrite our local count
+      }
+      if (data.unique_macs !== undefined) {
+        // ESP-side unique count
+      }
+      if (data.channel !== undefined) {
+        document.getElementById('statChannel').textContent = 'CH' + data.channel;
+      }
+
+      updateDeviceUptime();
+    }
+
+    function handleOnline(data) {
+      lastHeartbeat = Date.now();
+      deviceUptime = data.uptime || 0;
+      showToast('📡 ESP32 detector came online!');
+    }
+
+    // ==========================================
+    // UI UPDATES
+    // ==========================================
+    function setStatus(state, text) {
+      const dot = document.getElementById('statusDot');
+      dot.className = 'status-dot ' + state;
+      document.getElementById('statusText').textContent = text;
+    }
+
+    function updateStats() {
+      document.getElementById('statDetections').textContent = totalDetectionCount;
+      document.getElementById('statUnique').textContent = uniqueMacs.size;
+    }
+
+    function updateDeviceUptime() {
+      if (deviceUptime === null) return;
+      const h = Math.floor(deviceUptime / 3600);
+      const m = Math.floor((deviceUptime % 3600) / 60);
+      const s = deviceUptime % 60;
+      document.getElementById('deviceUptime').textContent =
+        `⏱ ${h}h ${m}m ${s}s`;
+    }
+
+    function renderDetections() {
+      if (detections.length === 0) return;
+      document.getElementById('emptyState').style.display = 'none';
+      for (const d of detections) {
+        addDetectionCard(d, false);
+      }
+      updateStats();
+    }
+
+    function addDetectionCard(detection, isNew) {
+      const feed = document.getElementById('alertFeed');
+      const card = document.createElement('div');
+      card.className = 'alert-card' + (isNew ? ' new' : '');
+      card.dataset.timestamp = detection.timestamp;
+
+      const oui = detection.mac.substring(0, 8);
+      const rest = detection.mac.substring(8);
+      const rssiLevel = getRssiLevel(detection.rssi);
+
+      card.innerHTML = `
+        <div class="alert-header">
+          <div class="alert-type">
+            ${isNew ? '<span class="dot"></span>' : ''}
+            FLOCK DETECTED
+          </div>
+          <div class="alert-time" data-ts="${detection.timestamp}">
+            ${isNew ? 'just now' : timeAgo(detection.timestamp)}
+          </div>
+        </div>
+        <div class="alert-mac">
+          <span class="oui">${oui}</span><span class="rest">${rest}</span>
+        </div>
+        <div class="alert-details">
+          <div class="alert-detail">
+            <span class="icon">📶</span>
+            <div class="rssi-bar">
+              <span class="${rssiLevel >= 1 ? 'active' : ''}"></span>
+              <span class="${rssiLevel >= 2 ? 'active' : ''}"></span>
+              <span class="${rssiLevel >= 3 ? 'active' : ''}"></span>
+              <span class="${rssiLevel >= 4 ? 'active' : ''}"></span>
+            </div>
+            ${detection.rssi} dBm
+          </div>
+          <div class="alert-detail">
+            <span class="icon">📻</span>
+            CH${detection.channel}
+          </div>
+          <div class="alert-detail">
+            <span class="icon">🔬</span>
+            ${formatMethod(detection.method)}
+          </div>
+        </div>
+      `;
+
+      // Insert after empty state (first real card position) or at top
+      const emptyState = document.getElementById('emptyState');
+      if (isNew) {
+        feed.insertBefore(card, emptyState.nextSibling);
+      } else {
+        feed.appendChild(card);
+      }
+
+      // Remove "new" glow after 5s
+      if (isNew) {
+        setTimeout(() => card.classList.remove('new'), 5000);
+      }
+
+      // Limit visible cards
+      const cards = feed.querySelectorAll('.alert-card');
+      if (cards.length > MAX_HISTORY) {
+        cards[cards.length - 1].remove();
+      }
+    }
+
+    function getRssiLevel(rssi) {
+      if (rssi >= -50) return 4;
+      if (rssi >= -65) return 3;
+      if (rssi >= -80) return 2;
+      return 1;
+    }
+
+    function formatMethod(method) {
+      const map = {
+        'wifi_wildcard_probe_ie_sig': 'IE Sig',
+        'wifi_wildcard_probe': 'Wildcard',
+        'wifi_oui_addr2': 'OUI-TX',
+        'wifi_oui_addr1': 'OUI-RX',
+        'wifi_oui_addr3': 'BSSID',
+        'wifi_ssid': 'SSID',
+      };
+      return map[method] || method;
+    }
+
+    function timeAgo(ts) {
+      const diff = Math.floor((Date.now() - ts) / 1000);
+      if (diff < 5) return 'just now';
+      if (diff < 60) return diff + 's ago';
+      if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+      if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+      return Math.floor(diff / 86400) + 'd ago';
+    }
+
+    function updateTimestamps() {
+      document.querySelectorAll('.alert-time[data-ts]').forEach(el => {
+        const ts = parseInt(el.dataset.ts);
+        if (ts) el.textContent = timeAgo(ts);
+      });
+    }
+
+    // ==========================================
+    // ALERTS (notifications, sound, vibration)
+    // ==========================================
+    function fireAlerts(detection) {
+      // Push notification
+      if (settings.notifications) {
+        requestAndSendNotification(detection);
+      }
+
+      // Sound
+      if (settings.sound) {
+        playAlertSound();
+      }
+
+      // Vibration
+      if (settings.vibration && navigator.vibrate) {
+        navigator.vibrate([100, 50, 200]);
+      }
+
+      // Toast
+      showToast(`🚨 Flock camera: ${detection.mac} (${detection.rssi} dBm)`);
+    }
+
+    function requestAndSendNotification(detection) {
+      if (!('Notification' in window)) return;
+
+      if (Notification.permission === 'granted') {
+        sendNotification(detection);
+      } else if (Notification.permission !== 'denied') {
+        Notification.requestPermission().then(perm => {
+          if (perm === 'granted') sendNotification(detection);
+        });
+      }
+    }
+
+    function sendNotification(detection) {
+      try {
+        new Notification('🚨 Flock Camera Detected!', {
+          body: `MAC: ${detection.mac}\nSignal: ${detection.rssi} dBm | CH${detection.channel}`,
+          icon: '📡',
+          vibrate: [100, 50, 200],
+          tag: 'flock-detection',
+          renotify: true,
+        });
+      } catch (e) {
+        // Notifications may not be supported in all contexts
+      }
+    }
+
+    function playAlertSound() {
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+
+        // Two-tone ascending alert (matches ESP32 buzzer)
+        const now = audioCtx.currentTime;
+
+        // First beep - 2000 Hz
+        const osc1 = audioCtx.createOscillator();
+        const gain1 = audioCtx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.value = 2000;
+        gain1.gain.setValueAtTime(0.15, now);
+        gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+        osc1.connect(gain1).connect(audioCtx.destination);
+        osc1.start(now);
+        osc1.stop(now + 0.1);
+
+        // Second beep - 2800 Hz (after 80ms gap)
+        const osc2 = audioCtx.createOscillator();
+        const gain2 = audioCtx.createGain();
+        osc2.type = 'sine';
+        osc2.frequency.value = 2800;
+        gain2.gain.setValueAtTime(0.15, now + 0.18);
+        gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc2.connect(gain2).connect(audioCtx.destination);
+        osc2.start(now + 0.18);
+        osc2.stop(now + 0.28);
+      } catch (e) {
+        // Web Audio not available
+      }
+    }
+
+    function showToast(text) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastText').textContent = text;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 4000);
+    }
+  </script>
+</body>
+</html>
