@@ -1,0 +1,21 @@
+# PlatformIO
+.pio/
+.vscode/
+
+# Android / Gradle
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+
+# Signing credentials — never commit
+*.jks
+*.keystore
+keystore.properties
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+*.swp
