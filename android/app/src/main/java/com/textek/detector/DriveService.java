@@ -31,6 +31,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -43,6 +44,7 @@ public final class DriveService extends Service {
     private static final String ACTION_USB_PERMISSION = "com.textek.detector.USB_PERMISSION";
     private static final String STATUS_CHANNEL = "drive_status";
     private static final String DETECTION_CHANNEL = "detections";
+    private static final String CAMERA_ALERT_CHANNEL = "camera_alerts";
     private static final int STATUS_NOTIFICATION_ID = 41;
 
     private final DriveBinder binder = new DriveBinder();
@@ -54,6 +56,8 @@ public final class DriveService extends Service {
     private UsbManager usbManager;
     private LocationManager locationManager;
     private DetectorDatabase database;
+    private CameraCache cameraCache;
+    private ProximityMonitor proximityMonitor;
     private volatile UsbCdcPort usbPort;
     private volatile boolean running;
     private boolean permissionPending;
@@ -69,6 +73,9 @@ public final class DriveService extends Service {
     private String lastCandidate = "No detections yet";
     private final ArrayList<String> recent = new ArrayList<>();
     private final Set<String> seenCandidates = new HashSet<>();
+    private int cameraCount;
+    private double nearestCameraDistance = -1;
+    private float nearestCameraBearing;
 
     public static final class Snapshot {
         public final boolean running;
@@ -81,10 +88,14 @@ public final class DriveService extends Service {
         public final long dropped;
         public final String lastCandidate;
         public final ArrayList<String> recent;
+        public final int cameraCount;
+        public final double nearestCameraDistance;
+        public final float nearestCameraBearing;
 
         Snapshot(boolean running, long sessionId, String usbState, float gpsAccuracy,
                  long detections, long unique, int channel, long dropped,
-                 String lastCandidate, ArrayList<String> recent) {
+                 String lastCandidate, ArrayList<String> recent,
+                 int cameraCount, double nearestCameraDistance, float nearestCameraBearing) {
             this.running = running;
             this.sessionId = sessionId;
             this.usbState = usbState;
@@ -95,6 +106,9 @@ public final class DriveService extends Service {
             this.dropped = dropped;
             this.lastCandidate = lastCandidate;
             this.recent = recent;
+            this.cameraCount = cameraCount;
+            this.nearestCameraDistance = nearestCameraDistance;
+            this.nearestCameraBearing = nearestCameraBearing;
         }
     }
 
@@ -145,6 +159,8 @@ public final class DriveService extends Service {
         usbManager = (UsbManager) getSystemService(USB_SERVICE);
         locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
         database = new DetectorDatabase(this);
+        cameraCache = new CameraCache(this);
+        proximityMonitor = new ProximityMonitor();
         createNotificationChannels();
         IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
@@ -201,6 +217,7 @@ public final class DriveService extends Service {
             if (hasTargetUsbPermission()) {
                 types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
             }
+            // Allow starting with just location (database-only mode)
             if (types == 0) return false;
             startForeground(STATUS_NOTIFICATION_ID, notification, types);
         } else {
@@ -241,7 +258,68 @@ public final class DriveService extends Service {
             gpsAccuracy = location.hasAccuracy() ? location.getAccuracy() : -1f;
         }
         database.insertTrackPoint(sessionId, location);
+        evaluateProximity(location);
         notifyStatus();
+    }
+
+    private void evaluateProximity(Location location) {
+        try {
+            List<Camera> nearby = cameraCache.getNearby(
+                    location.getLatitude(), location.getLongitude(), 1500);
+            synchronized (stateLock) {
+                cameraCount = cameraCache.getCount();
+            }
+            if (nearby.isEmpty()) {
+                synchronized (stateLock) {
+                    nearestCameraDistance = -1;
+                    nearestCameraBearing = 0;
+                }
+                return;
+            }
+            ProximityMonitor.ProximityResult result = proximityMonitor.evaluate(location, nearby);
+            synchronized (stateLock) {
+                if (result.nearestCamera != null) {
+                    nearestCameraDistance = result.nearestDistance;
+                    nearestCameraBearing = result.nearestBearing;
+                } else {
+                    nearestCameraDistance = -1;
+                    nearestCameraBearing = 0;
+                }
+            }
+            if (result.alertLevel != ProximityMonitor.AlertLevel.NONE) {
+                postCameraAlertNotification(result);
+            }
+        } catch (Exception ignored) {
+            // Camera proximity is best-effort; don't crash the drive
+        }
+    }
+
+    private void postCameraAlertNotification(ProximityMonitor.ProximityResult result) {
+        String title;
+        switch (result.alertLevel) {
+            case IMMINENT: title = "⚠️ ALPR camera IMMINENT — " + Math.round(result.nearestDistance) + "m"; break;
+            case MEDIUM: title = "⚠️ ALPR camera nearby — " + Math.round(result.nearestDistance) + "m"; break;
+            default: title = "ALPR camera ahead — " + Math.round(result.nearestDistance) + "m"; break;
+        }
+        String text = String.format(Locale.US, "Bearing %.0f° · %s",
+                result.nearestBearing,
+                result.nearestCamera != null && !result.nearestCamera.manufacturer.isEmpty()
+                        ? result.nearestCamera.manufacturer : "Unknown manufacturer");
+        PendingIntent open = PendingIntent.getActivity(this, 3,
+                new Intent(this, MapActivity.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification notification = new Notification.Builder(this, CAMERA_ALERT_CHANNEL)
+                .setSmallIcon(com.textek.detector.R.drawable.ic_detector)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .build();
+        try {
+            getSystemService(NotificationManager.class).notify(
+                    2000 + (int) (result.alertedCameraId % 10000), notification);
+        } catch (SecurityException ignored) { }
     }
 
     private void ensureUsb() {
@@ -396,7 +474,8 @@ public final class DriveService extends Service {
         synchronized (stateLock) {
             return new Snapshot(running, sessionId, usbState, gpsAccuracy,
                     detectionCount, uniqueCount, channel, droppedCount,
-                    lastCandidate, new ArrayList<>(recent));
+                    lastCandidate, new ArrayList<>(recent),
+                    cameraCount, nearestCameraDistance, nearestCameraBearing);
         }
     }
 
@@ -414,6 +493,13 @@ public final class DriveService extends Service {
         detections.enableVibration(true);
         detections.setVibrationPattern(new long[]{0, 180, 100, 260});
         manager.createNotificationChannel(detections);
+
+        NotificationChannel cameraAlerts = new NotificationChannel(CAMERA_ALERT_CHANNEL,
+                "ALPR camera alerts", NotificationManager.IMPORTANCE_HIGH);
+        cameraAlerts.setDescription("Sound and vibration when approaching an ALPR camera");
+        cameraAlerts.enableVibration(true);
+        cameraAlerts.setVibrationPattern(new long[]{0, 300, 150, 300});
+        manager.createNotificationChannel(cameraAlerts);
     }
 
     private Notification buildStatusNotification() {
@@ -486,6 +572,7 @@ public final class DriveService extends Service {
         try { unregisterReceiver(usbReceiver); } catch (IllegalArgumentException ignored) { }
         usbExecutor.shutdownNow();
         database.close();
+        cameraCache.close();
         super.onDestroy();
     }
 }
