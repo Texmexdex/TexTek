@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>ALPR Map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #090E14; }
@@ -57,6 +60,22 @@
     border-radius: 50%;
     border: 1.5px solid #fff;
   }
+  /* Dark cluster styling */
+  .marker-cluster {
+    background: rgba(255, 68, 68, 0.25) !important;
+  }
+  .marker-cluster div {
+    background: rgba(255, 68, 68, 0.7) !important;
+    color: #fff !important;
+    font-weight: bold;
+    font-size: 12px;
+  }
+  .marker-cluster-small { background: rgba(255, 68, 68, 0.2) !important; }
+  .marker-cluster-small div { background: rgba(255, 68, 68, 0.6) !important; }
+  .marker-cluster-medium { background: rgba(255, 140, 0, 0.25) !important; }
+  .marker-cluster-medium div { background: rgba(255, 140, 0, 0.7) !important; }
+  .marker-cluster-large { background: rgba(255, 0, 0, 0.3) !important; }
+  .marker-cluster-large div { background: rgba(255, 0, 0, 0.8) !important; }
 </style>
 </head>
 <body>
@@ -74,8 +93,16 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
 
 var userMarker = null;
 var headingMarker = null;
-var cameraMarkers = [];
-var cameraLayer = L.layerGroup().addTo(map);
+var cameraCluster = L.markerClusterGroup({
+  maxClusterRadius: 60,
+  spiderfyOnMaxZoom: true,
+  showCoverageOnHover: false,
+  disableClusteringAtZoom: 15,
+  chunkedLoading: true,
+  chunkInterval: 100,
+  chunkDelay: 10
+});
+map.addLayer(cameraCluster);
 var firstCenter = true;
 
 function updateUserLocation(lat, lon, bearing) {
@@ -91,7 +118,6 @@ function updateUserLocation(lat, lon, bearing) {
     userMarker.setLatLng([lat, lon]);
   }
 
-  // Heading indicator
   if (bearing > 0) {
     if (!headingMarker) {
       var hIcon = L.divIcon({
@@ -115,7 +141,8 @@ function updateUserLocation(lat, lon, bearing) {
 }
 
 function updateCameras(cameras) {
-  cameraLayer.clearLayers();
+  cameraCluster.clearLayers();
+  var markers = [];
   for (var i = 0; i < cameras.length; i++) {
     var c = cameras[i];
     var icon = L.divIcon({
@@ -128,16 +155,15 @@ function updateCameras(cameras) {
     if (c.mfr) popup += 'Manufacturer: ' + c.mfr + '<br>';
     if (c.dir) popup += 'Direction: ' + c.dir + '<br>';
     popup += 'OSM ID: ' + c.id;
-    var marker = L.marker([c.lat, c.lon], { icon: icon }).bindPopup(popup);
-    cameraLayer.addLayer(marker);
+    markers.push(L.marker([c.lat, c.lon], { icon: icon }).bindPopup(popup));
   }
+  cameraCluster.addLayers(markers);
 }
 
 function recenterMap(lat, lon) {
   map.setView([lat, lon], map.getZoom());
 }
 
-// Notify Android that map is ready
 if (window.Android) {
   window.Android.onMapReady();
 }
