@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private TextView channelValue;
     private TextView droppedValue;
     private TextView lastCandidate;
+    private TextView cameraValue;
     private LinearLayout recentList;
 
     private final Runnable poller = new Runnable() {
@@ -141,6 +142,10 @@ public final class MainActivity extends Activity {
         channelValue = addMetric(radio, "CHANNEL", "—");
         droppedValue = addMetric(radio, "DROPPED", "0");
 
+        LinearLayout cameraRow = row();
+        root.addView(cameraRow, margins(0, 10, 0, 0));
+        cameraValue = addMetric(cameraRow, "NEAREST CAMERA", "—");
+
         LinearLayout candidateCard = card();
         root.addView(candidateCard, margins(0, 10, 0, 0));
         candidateCard.addView(text("LAST CANDIDATE", 11, MUTED, Typeface.BOLD));
@@ -157,6 +162,10 @@ public final class MainActivity extends Activity {
         root.addView(tools, margins(0, 8, 0, 0));
         tools.addView(button("STATUS", Color.rgb(28, 42, 55), TEXT, view -> requestStatus()), weightMargin(1f, 0, 0, 5));
         tools.addView(button("EXPORT", Color.rgb(28, 42, 55), ACCENT, view -> exportSession()), weightMargin(1f, 0, 5, 0));
+
+        LinearLayout mapRow = row();
+        root.addView(mapRow, margins(0, 8, 0, 0));
+        mapRow.addView(button("MAP", Color.rgb(28, 55, 42), ACCENT, view -> openMap()), weightMargin(1f, 0, 0, 0));
 
         LinearLayout recentCard = card();
         root.addView(recentCard, margins(0, 14, 0, 0));
@@ -250,6 +259,10 @@ public final class MainActivity extends Activity {
         startActivity(Intent.createChooser(share, "Share GeoJSON"));
     }
 
+    private void openMap() {
+        startActivity(new Intent(this, MapActivity.class));
+    }
+
     private void renderSnapshot() {
         if (!bound || service == null) return;
         DriveService.Snapshot snapshot = service.getSnapshot();
@@ -266,6 +279,13 @@ public final class MainActivity extends Activity {
         droppedValue.setText(String.format(java.util.Locale.getDefault(),
                 "%,d", snapshot.dropped));
         lastCandidate.setText(snapshot.lastCandidate);
+        if (snapshot.nearestCameraDistance >= 0) {
+            cameraValue.setText(String.format(java.util.Locale.US, "%.0f m · %.0f°",
+                    snapshot.nearestCameraDistance, snapshot.nearestCameraBearing));
+        } else {
+            cameraValue.setText(snapshot.cameraCount > 0
+                    ? snapshot.cameraCount + " cached" : "—");
+        }
         renderRecent(snapshot.recent);
     }
 
