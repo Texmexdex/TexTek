@@ -754,7 +754,9 @@
       try {
         const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
         if (saved) Object.assign(settings, saved);
-      } catch (e) {}
+      } catch (e) {
+        showProblem('settings-read', 'Saved settings could not be read, so defaults are in use.', e);
+      }
 
       // Apply toggle states
       for (const key of Object.keys(settings)) {
@@ -793,14 +795,18 @@
           }
           totalDetectionCount = detections.length;
         }
-      } catch (e) {}
+      } catch (e) {
+        showProblem('history-read', 'Saved detection history could not be read, so it is not shown.', e);
+      }
     }
 
     function saveHistory() {
       try {
         const toSave = detections.slice(0, MAX_HISTORY);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
-      } catch (e) {}
+      } catch (e) {
+        showProblem('history-write', 'Detection history is not being saved - browser storage refused the write (private mode or storage full).', e);
+      }
     }
 
     // ==========================================
@@ -1128,7 +1134,9 @@
           renotify: true,
         });
       } catch (e) {
-        // Notifications may not be supported in all contexts
+        // Notifications may not be supported in all contexts - but say so,
+        // because a missed alert is the whole point of this page.
+        showProblem('notify', 'System notification failed - detections will only alert inside this page. On Android, add the page to the home screen or keep it open.', e);
       }
     }
 
@@ -1163,7 +1171,7 @@
         osc2.start(now + 0.18);
         osc2.stop(now + 0.28);
       } catch (e) {
-        // Web Audio not available
+        showProblem('sound', 'Alert sound failed - Web Audio is not available here, so detections will be silent.', e);
       }
     }
 
@@ -1172,6 +1180,32 @@
       document.getElementById('toastText').textContent = text;
       toast.classList.add('show');
       setTimeout(() => toast.classList.remove('show'), 4000);
+    }
+
+    // Persistent, dismissable notice for things that failed (shown once per
+    // kind), so a broken alert path or lost data is never silent.
+    const shownProblems = new Set();
+    function showProblem(kind, msg, err) {
+      console.error(msg, err);
+      if (shownProblems.has(kind)) return;
+      shownProblems.add(kind);
+      let box = document.getElementById('problemBox');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'problemBox';
+        box.style.cssText = 'position:fixed;left:10px;right:10px;top:10px;z-index:1000;display:flex;flex-direction:column;gap:6px;pointer-events:none';
+        document.body.appendChild(box);
+      }
+      const d = document.createElement('div');
+      d.style.cssText = 'pointer-events:auto;background:#3a1414;color:#ffd6cf;border:1px solid #b3473b;border-radius:8px;padding:10px 34px 10px 12px;font:13px/1.4 system-ui,sans-serif;position:relative';
+      d.textContent = msg + (err ? ' (' + ((err && err.message) || err) + ')' : '');
+      const x = document.createElement('button');
+      x.textContent = '\u00d7';
+      x.setAttribute('aria-label', 'Dismiss');
+      x.style.cssText = 'position:absolute;top:4px;right:6px;background:none;border:0;color:inherit;font-size:18px;cursor:pointer';
+      x.onclick = () => d.remove();
+      d.appendChild(x);
+      box.appendChild(d);
     }
   </script>
 </body>
