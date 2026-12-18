@@ -5,7 +5,7 @@ Minimal native Java dashboard for the TexTek ESP32-S3 USB detector. The app uses
 ## Requirements
 
 - Android 8.0 (API 26) or newer with USB Host support
-- Android SDK 36 at `C:\Users\USER\AppData\Local\Android\Sdk`
+- Android SDK 36 (default location `%LOCALAPPDATA%\Android\Sdk`)
 - JDK from `C:\Program Files\Android\Android Studio\jbr`
 - Gradle 8.13 (the cached distribution can be used directly)
 
